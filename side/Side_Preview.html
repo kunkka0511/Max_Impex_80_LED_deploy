@@ -8,44 +8,76 @@ html,body{margin:0;background:#05060c;color:#f3e6cc;font:14px 'Segoe UI',sans-se
 #info{margin-left:auto;color:#aeb3c9}
 #stage{padding:14px}
 #box{position:relative;overflow:hidden;background:#000;outline:1px solid #f3d18e55}
-#box video{position:absolute;inset:0;width:100%;height:100%;transition:opacity .45s}
-#ban{position:absolute;inset:0;display:grid;place-items:center;text-align:center;opacity:0;transition:opacity .8s;
- background:radial-gradient(ellipse at center,#0b1230ee 0%,#05060cf2 70%)}
-#ban.on{opacity:1}
-#ban .k{font:600 3.2vmin Georgia,serif;letter-spacing:.5em;color:#e9c77d}
-#ban .t{font:italic 700 9vmin Georgia,serif;color:#f6dc9c;text-shadow:0 0 30px #f3c66a88;margin:.25em .3em}
-#ban .s{font:italic 3.4vmin Georgia,serif;color:#d9c9a4}
-#ban .l{width:40%;height:2px;margin:1.2em auto;background:linear-gradient(90deg,transparent,#e9c77d,transparent)}
+#box canvas,#box video{position:absolute;inset:0;width:100%;height:100%}
+#hl{opacity:0;transition:opacity .7s;background:#000}#hl.on{opacity:1}
+#load{position:absolute;inset:0;display:grid;place-items:center;font:600 3vmin Georgia,serif;color:#e9c77d}
 body.fs #bar{display:none} body.fs #stage{padding:0}
 </style>
 <div id="bar"></div>
 <div id="stage"><div id="box">
- <video id="v0" muted playsinline preload="auto"></video><video id="v1" muted playsinline preload="auto" style="opacity:0"></video>
- <div id="ban"><div><div class="k" id="bk">ӨРТӨӨ 01</div><div class="l"></div><div class="t" id="bt"></div><div class="l"></div><div class="s">Галт тэрэг дараагийн өртөө рүү явж байна</div></div></div>
+ <canvas id="cv" width="1370" height="1080"></canvas>
+ <video id="hl" src="LED_TAL_1370x1080_v9_music.mp4" muted playsinline preload="auto"></video>
+ <div id="load">Ачаалж байна…</div>
 </div></div>
 <script>
-const $=id=>document.getElementById(id),bar=$('bar'),box=$('box'),V=[$('v0'),$('v1')];
+// Side LED 1370x1080. The train is drawn live: one endless chain of coaches rolls right at a steady speed,
+// never cut, never restarted. Changing the station only cross-fades the title area above the train.
+// Window photos are pre-fitted (train/win/NN.jpg) so nobody's face is cut.
+const $=id=>document.getElementById(id),bar=$('bar'),box=$('box'),cv=$('cv'),ctx=cv.getContext('2d'),hl=$('hl');
+const W=1370,H=1080,P=1774,SPEED=59.13,TY=480,NP=27;   // coach period (px), px per second, coach top
 const names=['Шинэ жилийн баяр','Карнавалын гайхамшиг','Бидний бахархал','Амттай үдэш','Өвлийн ид шид','Хундагаа өргөе!','Алдрын эзэд','Инээд хөөр','Аялгуу эгшиглэх мөч','Азын од','Хэмнэлд нэгдэцгээе!'];
-function size(){const r=devicePixelRatio||1;box.style.width=1370/r+'px';box.style.height=1080/r+'px';
+const pad=n=>String(n).padStart(2,'0');
+function img(src){const i=new Image();i.src=src;return i}
+const BG=names.map((_,i)=>img('train/bg/'+pad(i+1)+'.jpg')),COACH=img('train/coach.png'),WIN=[...Array(NP)].map((_,i)=>img('train/win/'+pad(i+1)+'.jpg'));
+function size(){const r=devicePixelRatio||1;box.style.width=W/r+'px';box.style.height=H/r+'px';
  info.textContent='1370 × 1080 бодит пиксел  ·  масштаб '+Math.round(r*100)+'%  ·  F бүтэн дэлгэц'}
-// Videos have a photo card zooming in for 0–10.2 s of every 15 s cycle. Play only the clean part (10.3–14.9 s) of each cycle,
-// cross-fading between two video elements, so only the moving train is shown.
-const CY=15,A=10.3,B=14.9,N=8;let cur=1,act=0,cyc=0,src='';
-function seg(i,c){const v=V[i];v.currentTime=c*CY+A;v.play().catch(()=>{})}
-function go(n){cur=n;src=String(n).padStart(2,'0')+'.mp4';V.forEach(v=>v.src=src);act=0;cyc=0;V[0].style.opacity=1;V[1].style.opacity=0;
- V[0].addEventListener('loadedmetadata',()=>seg(0,0),{once:true});
- [...bar.querySelectorAll('button')].forEach((b,i)=>b.classList.toggle('on',i+1===n))}
-setInterval(()=>{const v=V[act];if(v.paused||!v.duration)return;if(v.currentTime>=cyc*CY+B-.45){const o=1-act;cyc=(cyc+1)%N;seg(o,cyc);
- V[o].style.opacity=1;V[act].style.opacity=0;const old=V[act];setTimeout(()=>old.pause(),500);act=o}},50);
-names.forEach((t,i)=>{const b=document.createElement('button');b.textContent=String(i+1).padStart(2,'0')+' '+t;b.onclick=()=>go(i+1);bar.appendChild(b)});
-const info=document.createElement('span');info.id='info';bar.appendChild(info);
-// banner while the centre screen's train is travelling (Winter_Express.html in the same browser sends its state)
-function banner(on,n){if(on){$('bk').textContent='ӨРТӨӨ '+String(n).padStart(2,'0');$('bt').textContent=names[n-1]||''}$('ban').classList.toggle('on',on)}
-function state(s){if(!s)return;if(s.route)banner(true,s.goal);else{banner(false);if(s.showing&&s.showing!==cur)go(s.showing)}}
+let cur=1,prev=1,fadeAt=-9,ban=0,banGoal=1,banOn=false,last=performance.now(),dist=0;
+const flakes=[...Array(170)].map(()=>[Math.random()*W,Math.random()*H,.6+Math.random()*1.9,Math.random()*6.3,.25+Math.random()*.55]);
+function go(n){if(n===cur)return;prev=cur;cur=n;fadeAt=performance.now();[...bar.querySelectorAll('button')].forEach((b,i)=>b.classList.toggle('on',i+1===n))}
+function rr(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r)}
+function coachAt(x,k){
+ for(const [wx,ww,j] of [[195,637,0],[910,641,1]]){
+  const p=WIN[(((2*k+j)%NP)+NP)%NP];ctx.drawImage(p,x+wx,TY+160,ww,208);
+  const g=ctx.createLinearGradient(0,TY+160,0,TY+368);g.addColorStop(0,'#2a0d0288');g.addColorStop(.12,'#fa832610');g.addColorStop(.88,'#ff8a2808');g.addColorStop(1,'#2d0e0080');
+  ctx.fillStyle=g;ctx.fillRect(x+wx,TY+160,ww,208)}
+ ctx.drawImage(COACH,x,TY)}
+function banner(a){if(a<=0)return;ctx.save();ctx.globalAlpha=a;
+ const g=ctx.createLinearGradient(0,0,0,470);g.addColorStop(0,'#070b1ef8');g.addColorStop(.8,'#070b1ef4');g.addColorStop(1,'#070b1e00');ctx.fillStyle=g;ctx.fillRect(0,0,W,470);
+ ctx.textAlign='center';ctx.fillStyle='#e9c77d';ctx.font='600 34px Georgia,serif';ctx.letterSpacing='14px';ctx.fillText('ӨРТӨӨ '+pad(banGoal),W/2+7,150);ctx.letterSpacing='0px';
+ const l=ctx.createLinearGradient(W*.3,0,W*.7,0);l.addColorStop(0,'#e9c77d00');l.addColorStop(.5,'#e9c77d');l.addColorStop(1,'#e9c77d00');ctx.fillStyle=l;ctx.fillRect(W*.3,180,W*.4,2);ctx.fillRect(W*.3,318,W*.4,2);
+ ctx.shadowColor='#f3c66a88';ctx.shadowBlur=30;ctx.fillStyle='#f6dc9c';ctx.font='italic 700 92px Georgia,serif';ctx.fillText(names[banGoal-1]||'',W/2,280);ctx.shadowBlur=0;
+ ctx.fillStyle='#d9c9a4';ctx.font='italic 36px Georgia,serif';ctx.fillText('Галт тэрэг дараагийн өртөө рүү явж байна',W/2,380);ctx.restore()}
+function frame(ms){const dt=Math.min(.1,(ms-last)/1000);last=ms;
+ if(!hl.classList.contains('on')||hl.paused){dist+=SPEED*dt}       // train keeps its own steady pace
+ const k=Math.min(1,(ms-fadeAt)/1200);ctx.globalAlpha=1;ctx.drawImage(BG[prev-1],0,0);
+ if(k<1){ctx.globalAlpha=k*k*(3-2*k);ctx.drawImage(BG[cur-1],0,0);ctx.globalAlpha=1}else ctx.drawImage(BG[cur-1],0,0);
+ ban+=((banOn?1:0)-ban)*Math.min(1,dt*3);banner(ban);
+ const off=639+dist;let k0=Math.floor((off+1740)/P);for(let c=k0;off-c*P<W;c--)coachAt(off-c*P,c);   // coach c sits at off-c*P
+ ctx.fillStyle='#fff';const t=ms/1000;
+ for(const f of flakes){f[1]+=f[4]*f[2]*30*dt;f[0]+=Math.sin(t*.7+f[3])*f[2]*.25;if(f[1]>H+4){f[1]=-4;f[0]=Math.random()*W}
+  ctx.globalAlpha=.35+.35*(f[2]/2.5);ctx.beginPath();ctx.arc(f[0],f[1],f[2],0,6.283);ctx.fill()}
+ ctx.globalAlpha=1;requestAnimationFrame(frame)}
+names.forEach((t,i)=>{const b=document.createElement('button');b.textContent=pad(i+1)+' '+t;b.onclick=()=>go(i+1);bar.appendChild(b)});
+const hb=document.createElement('button');hb.textContent='Highlight (H)';hb.onclick=()=>hlLocal();bar.appendChild(hb);
+const info=document.createElement('span');info.id='info';bar.appendChild(info);bar.querySelector('button').classList.add('on');
+// Highlight video, muted here (music plays from the centre screen), kept in time with the centre's video.
+function hlShow(on){hl.classList.toggle('on',on);if(!on){setTimeout(()=>{if(!hl.classList.contains('on'))hl.pause()},800)}}
+function hlLocal(){if(hl.classList.contains('on')){hlShow(false)}else{hl.currentTime=0;hl.play().catch(()=>{});hlShow(true)}}
+hl.addEventListener('ended',()=>hlShow(false));
+function state(s){if(!s)return;
+ if(s.hl){const want=(s.hlt||0)+(s.hlp?0:Math.max(0,(Date.now()-(s.at||Date.now()))/1000));
+  if(!hl.classList.contains('on')){hl.currentTime=want;hlShow(true)}
+  if(Math.abs(hl.currentTime-want)>.35)hl.currentTime=want;
+  if(s.hlp){if(!hl.paused)hl.pause()}else if(hl.paused)hl.play().catch(()=>{});return}
+ if(hl.classList.contains('on'))hlShow(false);
+ if(s.route){banGoal=s.goal||banGoal;banOn=true}else{banOn=false;if(s.showing)go(s.showing)}}
 try{new BroadcastChannel('maximpex80').onmessage=e=>state(e.data)}catch(e){}
 addEventListener('storage',e=>{if(e.key==='maximpex80')try{state(JSON.parse(e.newValue))}catch(_){}});
-addEventListener('keydown',e=>{if(e.code==='ArrowRight')go(cur%11+1);if(e.code==='ArrowLeft')go((cur+9)%11+1);if(e.code==='KeyB')banner(!$('ban').classList.contains('on'),cur%11+1);
+addEventListener('keydown',e=>{if(e.code==='ArrowRight')go(cur%11+1);if(e.code==='ArrowLeft')go((cur+9)%11+1);
+ if(e.code==='KeyB'){banGoal=cur%11+1;banOn=!banOn}if(e.code==='KeyH')hlLocal();
  if(e.code==='KeyF'){document.body.classList.add('fs');document.documentElement.requestFullscreen()}});
 document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)document.body.classList.remove('fs')});
-addEventListener('resize',size);size();go(1);
+addEventListener('resize',size);size();
+Promise.all([...BG,COACH,...WIN].map(i=>i.decode().catch(()=>{}))).then(()=>{$('load').remove();
+ try{state(JSON.parse(localStorage.getItem('maximpex80')))}catch(e){}last=performance.now();fadeAt=-9999;prev=cur;requestAnimationFrame(frame)});
 </script></html>
