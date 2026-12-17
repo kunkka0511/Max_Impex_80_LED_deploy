@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="mn"><meta charset="utf-8"><title>Хажуугийн дэлгэц · 1370 × 1080</title>
+<style>
+html,body{margin:0;background:#05060c;color:#f3e6cc;font:14px 'Segoe UI',sans-serif}
+#bar{position:sticky;top:0;z-index:5;display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:10px 14px;background:#0d0f1c}
+#bar button{font:inherit;border:0;border-radius:6px;padding:7px 11px;background:#22253a;color:#f6efe2;cursor:pointer}
+#bar button.on{background:#f3d18e;color:#1c140e;font-weight:600}
+#info{margin-left:auto;color:#aeb3c9}
+#stage{padding:14px}
+#box{position:relative;overflow:hidden;background:#000;outline:1px solid #f3d18e55}
+#box video{position:absolute;inset:0;width:100%;height:100%;transition:opacity .45s}
+#ban{position:absolute;inset:0;display:grid;place-items:center;text-align:center;opacity:0;transition:opacity .8s;
+ background:radial-gradient(ellipse at center,#0b1230ee 0%,#05060cf2 70%)}
+#ban.on{opacity:1}
+#ban .k{font:600 3.2vmin Georgia,serif;letter-spacing:.5em;color:#e9c77d}
+#ban .t{font:italic 700 9vmin Georgia,serif;color:#f6dc9c;text-shadow:0 0 30px #f3c66a88;margin:.25em .3em}
+#ban .s{font:italic 3.4vmin Georgia,serif;color:#d9c9a4}
+#ban .l{width:40%;height:2px;margin:1.2em auto;background:linear-gradient(90deg,transparent,#e9c77d,transparent)}
+body.fs #bar{display:none} body.fs #stage{padding:0}
+</style>
+<div id="bar"></div>
+<div id="stage"><div id="box">
+ <video id="v0" muted playsinline preload="auto"></video><video id="v1" muted playsinline preload="auto" style="opacity:0"></video>
+ <div id="ban"><div><div class="k" id="bk">ӨРТӨӨ 01</div><div class="l"></div><div class="t" id="bt"></div><div class="l"></div><div class="s">Галт тэрэг дараагийн өртөө рүү явж байна</div></div></div>
+</div></div>
+<script>
+const $=id=>document.getElementById(id),bar=$('bar'),box=$('box'),V=[$('v0'),$('v1')];
+const names=['Шинэ жилийн баяр','Карнавалын гайхамшиг','Бидний бахархал','Амттай үдэш','Өвлийн ид шид','Хундагаа өргөе!','Алдрын эзэд','Инээд хөөр','Аялгуу эгшиглэх мөч','Азын од','Хэмнэлд нэгдэцгээе!'];
+function size(){const r=devicePixelRatio||1;box.style.width=1370/r+'px';box.style.height=1080/r+'px';
+ info.textContent='1370 × 1080 бодит пиксел  ·  масштаб '+Math.round(r*100)+'%  ·  F бүтэн дэлгэц'}
+// Videos have a photo card zooming in for 0–10.2 s of every 15 s cycle. Play only the clean part (10.3–14.9 s) of each cycle,
+// cross-fading between two video elements, so only the moving train is shown.
+const CY=15,A=10.3,B=14.9,N=8;let cur=1,act=0,cyc=0,src='';
+function seg(i,c){const v=V[i];v.currentTime=c*CY+A;v.play().catch(()=>{})}
+function go(n){cur=n;src=String(n).padStart(2,'0')+'.mp4';V.forEach(v=>v.src=src);act=0;cyc=0;V[0].style.opacity=1;V[1].style.opacity=0;
+ V[0].addEventListener('loadedmetadata',()=>seg(0,0),{once:true});
+ [...bar.querySelectorAll('button')].forEach((b,i)=>b.classList.toggle('on',i+1===n))}
+setInterval(()=>{const v=V[act];if(v.paused||!v.duration)return;if(v.currentTime>=cyc*CY+B-.45){const o=1-act;cyc=(cyc+1)%N;seg(o,cyc);
+ V[o].style.opacity=1;V[act].style.opacity=0;const old=V[act];setTimeout(()=>old.pause(),500);act=o}},50);
+names.forEach((t,i)=>{const b=document.createElement('button');b.textContent=String(i+1).padStart(2,'0')+' '+t;b.onclick=()=>go(i+1);bar.appendChild(b)});
+const info=document.createElement('span');info.id='info';bar.appendChild(info);
+// banner while the centre screen's train is travelling (Winter_Express.html in the same browser sends its state)
+function banner(on,n){if(on){$('bk').textContent='ӨРТӨӨ '+String(n).padStart(2,'0');$('bt').textContent=names[n-1]||''}$('ban').classList.toggle('on',on)}
+function state(s){if(!s)return;if(s.route)banner(true,s.goal);else{banner(false);if(s.showing&&s.showing!==cur)go(s.showing)}}
+try{new BroadcastChannel('maximpex80').onmessage=e=>state(e.data)}catch(e){}
+addEventListener('storage',e=>{if(e.key==='maximpex80')try{state(JSON.parse(e.newValue))}catch(_){}});
+addEventListener('keydown',e=>{if(e.code==='ArrowRight')go(cur%11+1);if(e.code==='ArrowLeft')go((cur+9)%11+1);if(e.code==='KeyB')banner(!$('ban').classList.contains('on'),cur%11+1);
+ if(e.code==='KeyF'){document.body.classList.add('fs');document.documentElement.requestFullscreen()}});
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)document.body.classList.remove('fs')});
+addEventListener('resize',size);size();go(1);
+</script></html>
